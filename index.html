@@ -945,22 +945,25 @@
       + '</div>';
   }
 
-  function relayHTML(it) {
-    var last = state.items[state.items.length - 1];
+  function relayHTML(it, idx) {
+    var later = state.items.slice(idx + 1).filter(function (x) {
+      return x.kind === "agent" && x.meeting === it.meeting;
+    });
+    // 그 회의가 이미 결론까지 끝났으면 필 없이 초록 카드만 보여 준다.
+    var done = later.some(function (x) { return x.conclusion; });
+    if (done) return "";
     var label = "회의 " + it.turns + "/" + it.turns + " · 피클AI에게 전달 완료";
-    if (last && last.kind === "agent" && last.meeting === it.meeting) {
+    if (later.length) {
+      var last = later[later.length - 1];
       label = "회의 " + (last.turn || 1) + "/" + (last.of || it.turns) + " · 진행 중";
     }
     return '<div class="relay">🏁 ' + esc(label) + '<span class="stamp">' + koreanTime(new Date(it.at)) + '</span></div>';
-  }
-  function slightlyTurn(it) {
-    return (it.turn || 0) + "/" + (it.of || CFG.turns.default);
   }
 
   function feedHTML(mode) {
     if (!state.items.length) return emptyState();
     var out = [];
-    state.items.forEach(function (it) {
+    state.items.forEach(function (it, idx) {
       if (it.kind === "note") {
         var open = state.items.length === 1 ? " open" : "";
         out.push('<details class="sysnote note-card"' + open + '>'
@@ -968,7 +971,7 @@
           + '<div class="note-body">' + fmtBody(it.text) + '</div></details>');
       } else if (it.kind === "user") {
         out.push(userHTML(it));
-        if (mode === "brief") out.push(relayHTML(it));
+        if (mode === "brief") out.push(relayHTML(it, idx));
       } else {
         out.push(messageHTML(it));
       }
