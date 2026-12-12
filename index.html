@@ -555,15 +555,14 @@
     pat: "aioffice.pat",
     turns: "aioffice.turns",
     poll: "aioffice.poll",
-    etag: "aioffice.etag." + CFG.repo + "." + CFG.issue,
-    cache: "aioffice.cache." + CFG.repo + "." + CFG.issue
+    snapshot: "aioffice.snapshot." + CFG.repo + "." + CFG.issue
   };
 
   var state = {
     comments: [],
     items: [],
     meetings: 0,
-    etag: localStorage.getItem(LS.etag) || null,
+    etag: null,
     lastSync: null,
     lastError: null,
     loading: true,
@@ -785,7 +784,6 @@
     var etag = res.headers.get("ETag");
     if (etag) {
       state.etag = etag;
-      try { localStorage.setItem(ES(), etag); } catch (e) {}
     }
 
     var data = await res.json();
@@ -793,19 +791,27 @@
     state.lastSync = new Date();
     state.lastError = null;
     parse(state.comments);
-    try { localStorage.setItem(LS.cache, JSON.stringify(state.comments.slice(-60))); } catch (e) {}
+    saveSnapshot();
     return { changed: true };
   }
-  function ES() { return LS.etag; }
+  function saveSnapshot() {
+    try {
+      localStorage.setItem(LS.snapshot, JSON.stringify({
+        etag: state.etag,
+        comments: state.comments.slice(-60)
+      }));
+    } catch (e) { /* 저장 공간 부족 등은 무시 */ }
+  }
 
   function loadCache() {
     try {
-      var raw = localStorage.getItem(LS.cache);
+      var raw = localStorage.getItem(LS.snapshot);
       if (!raw) return;
-      var data = JSON.parse(raw);
-      if (Array.isArray(data) && data.length) {
-        state.comments = data;
-        parse(data);
+      var snap = JSON.parse(raw);
+      if (snap && Array.isArray(snap.comments) && snap.comments.length) {
+        state.comments = snap.comments;
+        state.etag = snap.etag || null;
+        parse(snap.comments);
       }
     } catch (e) { /* 캐시 없음 */ }
   }
@@ -1044,8 +1050,6 @@
       updateCount();
       autosize();
       toast("지시를 보냈어요 · 메타 뮤즈가 25초 안에 확인합니다");
-      state.etag = null;
-      try { localStorage.removeItem(ES()); } catch (e) {}
       await refresh(true);
     } catch (err) {
       toast(err.message || "전송에 실패했어요");
@@ -1177,8 +1181,6 @@
     $("btnOpenChat").addEventListener("click", function () { switchTab("chat"); });
     $("btnRefresh").addEventListener("click", async function () {
       toast("새로고침 중…");
-      state.etag = null;
-      try { localStorage.removeItem(ES()); } catch (e) {}
       await refresh(true);
       toast("최신 상태로 맞췄어요");
     });
@@ -1196,16 +1198,12 @@
       }
       try { localStorage.setItem(LS.pat, v); } catch (e) { toast("저장에 실패했어요"); return; }
       $("patInput").value = "";
-      state.etag = null;
-      try { localStorage.removeItem(ES()); } catch (e) {}
       renderSettingsInfo();
       toast("토큰을 저장했어요 · 이 브라우저에만 보관됩니다");
       refresh(true);
     });
     $("btnClearPat").addEventListener("click", function () {
       try { localStorage.removeItem(LS.pat); } catch (e) {}
-      state.etag = null;
-      try { localStorage.removeItem(ES()); } catch (e) {}
       $("patInput").value = "";
       $("patInput").placeholder = "ghp_… 또는 github_pat_…";
       renderSettingsInfo();
@@ -1250,7 +1248,7 @@
       var act = e.target.closest && e.target.closest("[data-act]");
       if (!act) return;
       var a = act.getAttribute("data-act");
-      if (a === "refresh") { state.etag = null; try { localStorage.removeItem(ES()); } catch (err) {} refresh(true); }
+      if (a === "refresh") { refresh(true); }
       if (a === "settings") openSettings();
       if (a === "invite") copyText(invitePrompt()).then(function (ok) { toast(ok ? "초대 프롬프트를 복사했어요" : "복사 실패"); });
       if (a === "focus") { switchTab("brief"); $("instruction").focus(); }
@@ -1277,15 +1275,13 @@
       if (res.ok) {
         var data = await res.json();
         Object.keys(data).forEach(function (k) { CFG[k] = data[k]; });
-        LS.etag = "aioffice.etag." + CFG.repo + "." + CFG.issue;
-        LS.cache = "aioffice.cache." + CFG.repo + "." + CFG.issue;
+        LS.snapshot = "aioffice.snapshot." + CFG.repo + "." + CFG.issue;
       }
     } catch (e) { /* 기본값 사용 */ }
   }
 
   async function init() {
     await loadConfig();
-    state.etag = localStorage.getItem(LS.etag) || null;
     loadCache();
     buildTurnSelect();
     bind();
