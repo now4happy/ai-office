@@ -931,9 +931,14 @@
     var meta = agentMeta(it.who);
     var who = it.who === "muse" ? "muse" : (it.who === "pickle" ? "pickle" : "guest");
     var badge = it.turn ? '<span class="turn-badge ' + (who === "pickle" ? "pickle" : "") + '">회의 ' + it.turn + '/' + it.of + '</span>' : "";
+    var bodyText = it.text || "";
+    if (it.conclusion) {
+      // 결론 카드에 이미 제목이 있으므로 본문이 같은 제목으로 시작하면 한 번만 보여 준다.
+      bodyText = bodyText.replace(/^\s*\**\s*최종\s*결론\s*정리[^\n]*\n?/, "").trim();
+    }
     var bodyInner = it.conclusion
-      ? '<div class="conclusion-head">✅ 최종 결론 정리 <span class="tag">' + it.turn + '/' + it.of + '턴 종료</span></div>' + fmtBody(it.text)
-      : fmtBody(it.text);
+      ? '<div class="conclusion-head">✅ 최종 결론 정리 <span class="tag">' + it.turn + '/' + it.of + '턴 종료</span></div>' + fmtBody(bodyText)
+      : fmtBody(bodyText);
     var bubbleClass = "bubble" + (it.conclusion ? " conclusion" : "");
     var link = it.url ? ' · <a href="' + esc(it.url) + '" target="_blank" rel="noopener">원문</a>' : "";
     return '<div class="msg agent">'
