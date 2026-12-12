@@ -555,7 +555,8 @@
     pat: "aioffice.pat",
     turns: "aioffice.turns",
     poll: "aioffice.poll",
-    etag: "aioffice.etag." + CFG.repo + "." + CFG.issue
+    etag: "aioffice.etag." + CFG.repo + "." + CFG.issue,
+    cache: "aioffice.cache." + CFG.repo + "." + CFG.issue
   };
 
   var state = {
@@ -752,8 +753,8 @@
   async function fetchComments(force) {
     var url = CFG.issue_api + "?per_page=100";
     var headers = buildHeaders();
-    var etagKey = state.etag;
-    if (etagKey && !force) headers["If-None-Match"] = etagKey;
+    // 보여 줄 데이터가 이미 있을 때만 조건부 요청(304)을 보낸다.
+    if (state.etag && !force && state.comments.length) headers["If-None-Match"] = state.etag;
 
     var res;
     try {
@@ -792,9 +793,22 @@
     state.lastSync = new Date();
     state.lastError = null;
     parse(state.comments);
+    try { localStorage.setItem(LS.cache, JSON.stringify(state.comments.slice(-60))); } catch (e) {}
     return { changed: true };
   }
   function ES() { return LS.etag; }
+
+  function loadCache() {
+    try {
+      var raw = localStorage.getItem(LS.cache);
+      if (!raw) return;
+      var data = JSON.parse(raw);
+      if (Array.isArray(data) && data.length) {
+        state.comments = data;
+        parse(data);
+      }
+    } catch (e) { /* 캐시 없음 */ }
+  }
 
   async function refresh(force) {
     try {
@@ -1261,6 +1275,7 @@
         var data = await res.json();
         Object.keys(data).forEach(function (k) { CFG[k] = data[k]; });
         LS.etag = "aioffice.etag." + CFG.repo + "." + CFG.issue;
+        LS.cache = "aioffice.cache." + CFG.repo + "." + CFG.issue;
       }
     } catch (e) { /* 기본값 사용 */ }
   }
@@ -1268,10 +1283,12 @@
   async function init() {
     await loadConfig();
     state.etag = localStorage.getItem(LS.etag) || null;
+    loadCache();
     buildTurnSelect();
     bind();
     updateCount();
     autosize();
+    if (state.items.length) { state.loading = false; render(); }
     await refresh(false);
     schedule();
   }
