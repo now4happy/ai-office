@@ -1,0 +1,25 @@
+{
+  "name": "AI 오피스",
+  "subtitle": "피클AI × 메타 뮤즈 회의실",
+  "version": 1,
+  "repo": "now4happy/ai-office",
+  "owner": "now4happy",
+  "issue": 1,
+  "issue_url": "https://github.com/now4happy/ai-office/issues/1",
+  "issue_api": "https://api.github.com/repos/now4happy/ai-office/issues/1/comments",
+  "live_url": "https://now4happy.github.io/ai-office/",
+  "poll_seconds": 15,
+  "poll_seconds_hidden": 25,
+  "turns": { "min": 4, "max": 8, "default": 8 },
+  "max_instruction_chars": 4000,
+  "agents": [
+    { "id": "muse", "name": "메타 뮤즈", "role": "Meta Muse AI", "emoji": "🎧" },
+    { "id": "pickle", "name": "피클AI", "role": "Pickle AI · 피클", "emoji": "🥒" }
+  ],
+  "protocol": {
+    "instruction": "<!-- aioffice:instruction turns=8 -->",
+    "agent": "<!-- aioffice:agent name=muse turn=2 of=8 -->",
+    "conclusion": "<!-- aioffice:conclusion -->",
+    "note": "<!-- aioffice:note -->"
+  }
+}
