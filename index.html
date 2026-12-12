@@ -207,6 +207,29 @@
     font-size:12.5px; color:var(--ink-3); line-height:1.6;
   }
   .sysnote b{color:var(--ink-2)}
+  details.sysnote{
+    width:100%; max-width:680px; text-align:left; padding:0; color:var(--ink-2);
+    box-shadow:var(--shadow);
+  }
+  details.sysnote summary{
+    list-style:none; cursor:pointer; padding:11px 14px;
+    display:flex; align-items:center; gap:8px;
+    font-size:12.5px; font-weight:700; color:var(--ink-2);
+  }
+  details.sysnote summary::-webkit-details-marker{display:none}
+  details.sysnote summary .caret{margin-left:auto; font-size:11px; color:var(--ink-3); transition:transform .15s}
+  details.sysnote[open] summary .caret{transform:rotate(180deg)}
+  details.sysnote .note-body{padding:0 14px 12px; font-size:13px; line-height:1.65; max-height:46vh; overflow-y:auto; text-align:left}
+  details.sysnote .note-body p{margin:0 0 8px}
+  details.sysnote .note-body p:last-child{margin-bottom:0}
+
+  pre.code{
+    background:#f5f6f8; border:1px solid var(--line); border-radius:10px;
+    padding:10px 11px; margin:8px 0; overflow-x:auto;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:12px; line-height:1.65; white-space:pre; color:var(--ink-2);
+  }
+  .bubble pre.code{border-color:var(--line-2); background:#fafbfc}
 
   .empty{
     margin:24px auto; max-width:520px; text-align:center;
@@ -558,14 +581,28 @@
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
-  function fmtBody(text) {
-    var s = esc(text);
-    s = s.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
-    s = s.replace(/`([^`\n]+)`/g, "<code>$1</code>");
-    var parts = s.split(/\n{2,}/).map(function (block) {
+  function fmtInline(s) {
+    if (!s || !s.trim()) return "";
+    var o = esc(s);
+    o = o.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+    o = o.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+    return o.split(/\n{2,}/).map(function (block) {
       return "<p>" + block.replace(/\n/g, "<br>") + "</p>";
-    });
-    return parts.join("");
+    }).join("");
+  }
+  function fmtBody(text) {
+    var src = String(text == null ? "" : text);
+    var out = "";
+    var last = 0;
+    var re = /```[a-zA-Z0-9]*\n?([\s\S]*?)```/g;
+    var m;
+    while ((m = re.exec(src)) !== null) {
+      out += fmtInline(src.slice(last, m.index));
+      out += '<pre class="code">' + esc(m[1].replace(/\n$/, "")) + "</pre>";
+      last = re.lastIndex;
+    }
+    out += fmtInline(src.slice(last));
+    return out;
   }
   function pad2(n) { return n < 10 ? "0" + n : "" + n; }
   function clock(d) { return pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds()); }
@@ -616,19 +653,27 @@
   }
 
   // ---------------------------------------------------------------- protocol parse
-  var RE_INSTRUCTION = /<!--\s*aioffice:instruction(?:\s+turns=(\d+))?\s*-->/;
-  var RE_AGENT = /<!--\s*aioffice:agent\s+name=([A-Za-z0-9_-]+)(?:\s+turn=(\d+))?(?:\s+of=(\d+))?\s*-->/;
+  // 마커는 반드시 댓글 본문 "맨 앞"에 있어야 한다(설명 문구 안에 들어 있는 예시를 지시로 오인하지 않도록).
+  var LEAD_MARKER = /^\s*<!--\s*aioffice:([a-z]+)([^>]*)-->/;
   var RE_CONCLUSION = /<!--\s*aioffice:conclusion\s*-->/;
-  var RE_NOTE = /<!--\s*aioffice:note\s*-->/;
 
+  function leadMarker(body) {
+    var m = LEAD_MARKER.exec(String(body || ""));
+    if (!m) return null;
+    var attrs = m[2] || "";
+    var o = { kind: m[1] };
+    var nm = /name=([\w-]+)/.exec(attrs); if (nm) o.name = nm[1].toLowerCase();
+    var tn = /turn=(\d+)/.exec(attrs); if (tn) o.turn = Number(tn[1]);
+    var of = /of=(\d+)/.exec(attrs); if (of) o.of = Number(of[1]);
+    var ts = /turns=(\d+)/.exec(attrs); if (ts) o.turns = Number(ts[1]);
+    return o;
+  }
+
+  var LEAD_ANY_MARKER = /^\s*<!--\s*aioffice:[^>]*-->\s*/;
   function stripMarkers(body) {
-    return String(body || "")
-      .replace(RE_INSTRUCTION, "")
-      .replace(RE_AGENT, "")
-      .replace(RE_CONCLUSION, "")
-      .replace(RE_NOTE, "")
-      .replace(/^\s*\n/, "")
-      .trim();
+    var s = String(body || "");
+    while (LEAD_ANY_MARKER.test(s)) s = s.replace(LEAD_ANY_MARKER, "");
+    return s.trim();
   }
 
   function parse(comments) {
@@ -636,19 +681,17 @@
     var meeting = 0;
     var turn = 0;
     var of = Number(localStorage.getItem(LS.turns) || CFG.turns.default);
-    var countOfMeeting = {};
 
     comments.forEach(function (c) {
       var body = c.body || "";
       var when = new Date(c.created_at || c.updated_at || Date.now());
       var login = (c.user && c.user.login) || "";
-      var instr = RE_INSTRUCTION.exec(body);
+      var mark = leadMarker(body);
 
-      if (instr) {
+      if (mark && mark.kind === "instruction") {
         meeting += 1;
         turn = 0;
-        of = Number(instr[1] || CFG.turns.default);
-        countOfMeeting[meeting] = 0;
+        of = Number(mark.turns || CFG.turns.default);
         items.push({
           kind: "user", meeting: meeting, turns: of, at: when,
           text: stripMarkers(body), author: login, url: c.html_url || null
@@ -656,20 +699,18 @@
         return;
       }
 
-      if (RE_NOTE.test(body)) {
+      if (mark && mark.kind === "note") {
         items.push({ kind: "note", at: when, text: stripMarkers(body), author: login });
         return;
       }
 
-      var agent = RE_AGENT.exec(body);
-      if (agent) {
+      if (mark && mark.kind === "agent") {
         if (!meeting) { meeting = 1; of = Number(CFG.turns.default); }
-        var who = agent[1].toLowerCase();
-        var t = agent[2] ? Number(agent[2]) : (turn + 1);
-        if (agent[3]) of = Number(agent[3]);
+        var who = mark.name || "guest";
+        var t = mark.turn || (turn + 1);
+        if (mark.of) of = mark.of;
         turn = Math.max(turn, t);
-        countOfMeeting[meeting] = (countOfMeeting[meeting] || 0) + 1;
-        var isConclusion = RE_CONCLUSION.test(body) || (t >= of);
+        var isConclusion = RE_CONCLUSION.test(body.slice(0, 200)) || (t >= of);
         items.push({
           kind: "agent", who: who, turn: t, of: of, meeting: meeting, at: when,
           text: stripMarkers(body), conclusion: isConclusion, author: login, url: c.html_url || null
@@ -907,7 +948,10 @@
     var out = [];
     state.items.forEach(function (it) {
       if (it.kind === "note") {
-        out.push('<div class="sysnote">' + fmtBody(it.text) + '</div>');
+        var open = state.items.length === 1 ? " open" : "";
+        out.push('<details class="sysnote note-card"' + open + '>'
+          + '<summary>📋 회의실 안내 · 지시/발언 형식<span class="caret">▾</span></summary>'
+          + '<div class="note-body">' + fmtBody(it.text) + '</div></details>');
       } else if (it.kind === "user") {
         out.push(userHTML(it));
         if (mode === "brief") out.push(relayHTML(it));
